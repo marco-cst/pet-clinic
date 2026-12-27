@@ -50,3 +50,43 @@ _site/
 ### JMeter ###
 jmeter.log
 *.jtl
+
+### Local laboratory context and secrets ###
+/contexto/
+.env
+.env.*
+*.env
+*.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+
+### Private evidence and local credential stores ###
+/docs/evidencias/
+/docs/evidencias-locales/
+/evidencias/
+/logs/
+/tmp/
+/backups/
+/docker-compose.override.yml
+/compose.override.yml
+*.log
+*.tmp
+*.bak
+*.hprof
+*.jfr
+*.dump
+*.sql.gz
+/.aws/
+/.ssh/
+/.kube/
+/.docker/
+/.gnupg/
+/secrets/
+/credentials
+/settings.xml
+/settings-security.xml

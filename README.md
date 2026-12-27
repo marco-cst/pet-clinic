@@ -1,181 +1,274 @@
-# Spring PetClinic Sample Application [![Build Status](https://github.com/spring-projects/spring-petclinic/actions/workflows/maven-build.yml/badge.svg)](https://github.com/spring-projects/spring-petclinic/actions/workflows/maven-build.yml)[![Build Status](https://github.com/spring-projects/spring-petclinic/actions/workflows/gradle-build.yml/badge.svg)](https://github.com/spring-projects/spring-petclinic/actions/workflows/gradle-build.yml)
+# APE 09 — Spring PetClinic con Docker
 
-[![Open in Gitpod](https://gitpod.io/button/open-in-gitpod.svg)](https://gitpod.io/#https://github.com/spring-projects/spring-petclinic) [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://github.com/codespaces/new?hide_repo_select=true&ref=main&repo=7517918)
+Práctica de contenerización: imagen convencional frente a multi-stage, ejecución
+con MySQL mediante Docker Compose y verificación de conectividad y persistencia.
+No se modifica la lógica de negocio de Spring PetClinic.
 
-## Understanding the Spring Petclinic application with a few diagrams
+## Procedencia, autoría y licencia
 
-See the presentation here:  
-[Spring Petclinic Sample Application (legacy slides)](https://speakerdeck.com/michaelisvy/spring-petclinic-sample-application?slide=20)
+Aplicación original de **Spring Projects y sus contribuidores**:
+**https://github.com/spring-projects/spring-petclinic.git**.
+Commit de partida: **`3be767b4d6ebde5e331302c546d31a3e6884737c`**.
+Se conservan [LICENSE.txt](LICENSE.txt), **Apache 2.0** y las cabeceras de copyright.
+El laboratorio añade infraestructura y documentación, sin reivindicar la autoría
+de PetClinic. La [documentación original](https://github.com/spring-projects/spring-petclinic/blob/3be767b4d6ebde5e331302c546d31a3e6884737c/README.md)
+describe el uso upstream con Maven/Gradle e IDE. Se respeta el DCO (`git commit -s`).
 
-> **Note:** These slides refer to a legacy, pre–Spring Boot version of Petclinic and may not reflect the current Spring Boot–based implementation.  
-> For up-to-date information, please refer to this repository and its documentation.
+## Tecnologías y requisitos
 
+| Componente | Utilizado |
+|---|---|
+| Aplicación | Spring Boot 4.2.0, MVC, Thymeleaf y Spring Data JPA |
+| Builder | Maven 3.9.16 / JDK 17 |
+| Runtime | Temurin JRE 17, Alpine, UID/GID 10001 |
+| Base de datos | MySQL Community Server 8.4.13; imagen oficial fijada por digest |
+| Entorno probado | Windows 11, PowerShell, Docker Desktop Linux, `linux/amd64` |
+| Herramientas observadas | Git 2.51.0, Docker 29.9.2 y Compose 5.6.1 |
 
-## Run Petclinic locally
+Se requieren Git, Docker operativo, `docker compose`, acceso a Docker Hub/Maven
+Central y el puerto local **8080 libre**. No hace falta Java/Maven en el host.
+Los comandos son PowerShell; no se certifican otras arquitecturas. En Windows,
+Docker Desktop utiliza una VM/WSL2 para los contenedores Linux.
 
-Spring Petclinic is a [Spring Boot](https://spring.io/guides/gs/spring-boot) application built using [Maven](https://spring.io/guides/gs/maven/) or [Gradle](https://spring.io/guides/gs/gradle/).
-Java 17 or later is required for the build, and the application can run with Java 17 or newer.
+## Arquitectura
 
-You first need to clone the project locally:
-
-```bash
-git clone https://github.com/spring-projects/spring-petclinic.git
-cd spring-petclinic
-```
-If you are using Maven, you can start the application on the command-line as follows:
-
-```bash
-./mvnw spring-boot:run
-```
-With Gradle, the command is as follows:
-
-```bash
-./gradlew bootRun
-```
-
-You can then access the Petclinic at <http://localhost:8080/>.
-
-<img width="1042" alt="petclinic-screenshot" src="https://cloud.githubusercontent.com/assets/838318/19727082/2aee6d6c-9b8e-11e6-81fe-e889a5ddfded.png">
-
-You can, of course, run Petclinic in your favorite IDE.
-See below for more details.
-
-## Building a Container
-
-There is no `Dockerfile` in this project. You can build a container image (if you have a docker daemon) using the Spring Boot build plugin:
-
-```bash
-./mvnw spring-boot:build-image
+```mermaid
+flowchart LR
+    browser["Navegador local"] -->|"127.0.0.1:8080 → 8080"| app
+    subgraph backend["Red bridge: petclinic_backend"]
+        app["app: petclinic:optimized"] -->|"JDBC: mysql:3306"| mysql["mysql: MySQL 8.4.13"]
+    end
+    mysql -->|"/var/lib/mysql"| volume[("Volumen: petclinic_mysql_data")]
 ```
 
-## Running the Container Image
+Solo app publica puerto, en loopback. MySQL no publica 3306 ni 33060 al host.
+El healthcheck ejecuta `SELECT 1` autenticado y `depends_on` espera
+`service_healthy`; la disponibilidad HTTP se comprueba aparte.
 
-```bash
-docker images | grep petclinic
-docker run -p 8080:8080 docker.io/library/spring-petclinic:latest
+## Estructura
+
+```text
+Dockerfile.baseline                Una etapa Maven/JDK
+Dockerfile                         Builder + runtime JRE
+docker-compose.yml                 App/MySQL, red y volumen
+compose.validation.yml             Override opcional para pruebas aisladas
+.env.example                       Ejemplos, no credenciales reales
+.gitignore / .dockerignore         Exclusiones de privacidad y build
+pom.xml / src/                     Aplicación original
+LICENSE.txt                        Apache 2.0
+scripts/                           Captura local de evidencias
+docs/                              Informes técnicos sanitizados
 ```
 
-## In case you find a bug/suggested improvement for Spring Petclinic
+**No se publican evidencias crudas.** `docs/evidencias/`, `docs/evidencias-locales/`,
+`contexto/`, `.env`, credenciales, logs y dumps se mantienen locales e ignorados.
+Los informes conservan resultados históricos, sin enlaces a esos archivos.
+Ver [preparación de publicación y privacidad](docs/publicacion.md).
 
-Our issue tracker is available [here](https://github.com/spring-projects/spring-petclinic/issues).
+## Reproducción desde un clon limpio
 
-## Database configuration
+### 1. Obtener el repositorio del laboratorio
 
-In its default configuration, Petclinic uses an in-memory database (H2) which
-gets populated at startup with data. The h2 console is exposed at `http://localhost:8080/h2-console`,
-and it is possible to inspect the content of the database using the `jdbc:h2:mem:<uuid>` URL. The UUID is printed at startup to the console.
+Después de publicarlo en un repositorio personal, sustituir `TU_USUARIO`:
 
-A similar setup is provided for MySQL and PostgreSQL if a persistent database configuration is needed. Note that whenever the database type changes, the app needs to run with a different profile: `spring.profiles.active=mysql` for MySQL or `spring.profiles.active=postgres` for PostgreSQL. See the [Spring Boot documentation](https://docs.spring.io/spring-boot/how-to/properties-and-configuration.html#howto.properties-and-configuration.set-active-spring-profiles) for more detail on how to set the active profile.
-
-You can start MySQL or PostgreSQL locally with whatever installer works for your OS or use docker:
-
-```bash
-docker run -e MYSQL_USER=petclinic -e MYSQL_PASSWORD=petclinic -e MYSQL_ROOT_PASSWORD=root -e MYSQL_DATABASE=petclinic -p 3306:3306 mysql:26.10
+```powershell
+git clone https://github.com/TU_USUARIO/petclinic-ape09.git
+if ($LASTEXITCODE -ne 0) { throw 'No se pudo clonar.' }
+Set-Location petclinic-ape09
 ```
 
-or
+El upstream de Spring no contiene esta adaptación. Mientras no exista publicación,
+puede hacerse una clonación local de la rama `publicacion-ape09`. El clon no
+incluye `.env`, imágenes ni datos de MySQL. No iniciar dos copias en el mismo motor
+con el proyecto fijo `petclinic`, volumen existente y contraseñas diferentes.
 
-```bash
-docker run -e POSTGRES_USER=petclinic -e POSTGRES_PASSWORD=petclinic -e POSTGRES_DB=petclinic -p 5432:5432 postgres:19.0
+### 2. Configuración privada
+
+```powershell
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+notepad .env
 ```
 
-Further documentation is provided for [MySQL](https://github.com/spring-projects/spring-petclinic/blob/main/src/main/resources/db/mysql/petclinic_db_setup_mysql.txt)
-and [PostgreSQL](https://github.com/spring-projects/spring-petclinic/blob/main/src/main/resources/db/postgres/petclinic_db_setup_postgres.txt).
+Reemplazar ambas contraseñas de ejemplo por valores largos, distintos y privados.
+Conservar el usuario no root `petclinic`. No mostrar `.env` en capturas.
+Cambiar `.env` no cambia las cuentas de un volumen MySQL ya inicializado.
 
-Instead of vanilla `docker` you can also use the provided `docker-compose.yml` file to start the database containers. Each one has a service named after the Spring profile:
+### 3. Construir y ejecutar
 
-```bash
-docker compose up mysql
+```powershell
+docker compose config --quiet
+if ($LASTEXITCODE -ne 0) { throw 'Configuracion invalida.' }
+docker build --platform linux/amd64 -f Dockerfile.baseline -t petclinic:baseline .
+if ($LASTEXITCODE -ne 0) { throw 'Fallo baseline.' }
+docker build --platform linux/amd64 -f Dockerfile -t petclinic:optimized .
+if ($LASTEXITCODE -ne 0) { throw 'Fallo optimized.' }
+docker compose pull mysql
+if ($LASTEXITCODE -ne 0) { throw 'Fallo MySQL.' }
+docker compose up -d --no-build
+if ($LASTEXITCODE -ne 0) { throw 'Revisar servicios.' }
+docker compose ps
 ```
 
-or
+Compose declara `build`, pero app usa `pull_policy: never`: primero se construye
+su imagen y luego se reutiliza con `--no-build`. Esperar MySQL healthy y el mensaje
+`Started PetClinicApplication`; abrir http://localhost:8080/.
 
-```bash
-docker compose up postgres
+## Dockerfiles, CMD y ENTRYPOINT
+
+- **Baseline:** una etapa conserva Maven/JDK, fuentes y caché. Usa CMD para
+  `java -jar target/spring-petclinic-4.0.0-SNAPSHOT.jar` y hereda el ENTRYPOINT
+  de Maven que delega al comando.
+- **Multi-stage:** mismo builder, entradas y comando Maven. El runtime recibe
+  únicamente el JAR ejecutable mediante `COPY --from=builder` y, aparte, la licencia.
+  No conserva Maven, compilador, fuentes ni caché; ejecuta Java sin root.
+- Comando común: `mvn --batch-mode --no-transfer-progress -DskipTests clean package`.
+  Las bases están fijadas por digest en los Dockerfiles.
+
+```dockerfile
+ENTRYPOINT ["java", "-jar", "/app/petclinic.jar"]
+CMD ["--spring.output.ansi.enabled=never"]
 ```
 
-## Test Applications
+ENTRYPOINT fija el ejecutable y CMD sus argumentos predeterminados. Los argumentos
+tras la imagen reemplazan todo el CMD: `docker run petclinic:optimized --server.port=9090`
+conserva el JAR y cambia sus argumentos. `--entrypoint` sustituye el ejecutable.
+El formato exec permite que Java reciba señales como PID 1.
 
-At development time we recommend you use the test applications set up as `main()` methods in `PetClinicIntegrationTests` (using the default H2 database and also adding Spring Boot Devtools), `MySqlTestApplication` and `PostgresIntegrationTests`. These are set up so that you can run the apps in your IDE to get fast feedback and also run the same classes as integration tests against the respective database. The MySql integration tests use Testcontainers to start the database in a Docker container, and the Postgres tests use Docker Compose to do the same thing.
+## Tamaños reales y reducción
 
-## Compiling the CSS
+Mediciones históricas del 26-12-2026, `linux/amd64`, usando el mismo campo `.Size`
+de `docker image inspect`. Son resultados observados, no garantías para cada rebuild.
 
-There is a `petclinic.css` in `src/main/resources/static/resources/css`. It was generated from the `petclinic.scss` source, combined with the [Bootstrap](https://getbootstrap.com/) library. If you make changes to the `scss`, or upgrade Bootstrap, you will need to re-compile the CSS resources using the Maven profile "css", i.e. `./mvnw package -P css`. There is no build profile for Gradle to compile the CSS.
+| Imagen | Bytes exactos | DISK USAGE mostrado |
+|---|---:|---:|
+| baseline | **1315369581** | 1.32GB |
+| optimized | **392422160** | 392MB |
 
-## Working with Petclinic in your IDE
+**Diferencia: 922947421 bytes.**
+`(1315369581 - 392422160) / 1315369581 × 100 = 70,16639539 % ≈ 70,17 %`.
+La reducción combina separar etapas y pasar de Maven/JDK/Ubuntu a JRE/Alpine;
+no mide solo el efecto de multi-stage. En la comparación original el JAR fue
+idéntico en ambas imágenes. El README también es entrada de build: sus cambios
+pueden invalidar caché y alterar mediciones futuras.
 
-### Prerequisites
+```powershell
+docker image inspect petclinic:baseline petclinic:optimized --format '{{.RepoTags}} {{.Size}} {{.Os}}/{{.Architecture}}'
+$b = [long](docker image inspect petclinic:baseline --format '{{.Size}}')
+$o = [long](docker image inspect petclinic:optimized --format '{{.Size}}')
+[Math]::Round(([decimal]($b - $o) / $b * 100), 2)
+```
 
-The following items should be installed in your system:
+## Variables, red y persistencia
 
-- Java 17 or newer (full JDK, not a JRE)
-- [Git command line tool](https://help.github.com/articles/set-up-git)
-- Your preferred IDE
-  - Eclipse with the m2e plugin. Note: when m2e is available, there is a m2 icon in `Help -> About` dialog. If m2e is
-  not there, follow the installation process [here](https://www.eclipse.org/m2e/)
-  - [Spring Tools Suite](https://spring.io/tools) (STS)
-  - [IntelliJ IDEA](https://www.jetbrains.com/idea/)
-  - [VS Code](https://code.visualstudio.com)
+| Variable | Función |
+|---|---|
+| `SPRING_PROFILES_ACTIVE=mysql` | Perfil definido en Compose; sin él la aplicación original usa H2 |
+| `MYSQL_URL` | `jdbc:mysql://mysql:3306/petclinic?sslMode=REQUIRED` |
+| `MYSQL_USER` | Usuario de aplicación no root |
+| `MYSQL_PASS` | Contraseña app; Compose la asigna a `MYSQL_PASSWORD` del servidor |
+| `MYSQL_DATABASE` | Base inicial, debe coincidir con la URL |
+| `MYSQL_ROOT_PASSWORD` | Administración, no conexión de app |
+| `SPRING_DOCKER_COMPOSE_ENABLED=false` | Desactiva Compose automático de Spring Boot |
+| `SERVER_PORT=8080` | Puerto interno |
+| `MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE=health,info` | Limita Actuator en Compose |
 
-### Steps
+La red `backend` se crea como `petclinic_backend`; el volumen `mysql_data`, como
+`petclinic_mysql_data`, se monta en `/var/lib/mysql`. Los scripts originales crean
+siete tablas y datos de ejemplo. El volumen no sustituye un backup.
+`sslMode=REQUIRED` cifra, pero no verifica la identidad del servidor.
 
-1. On the command line run:
+## Verificación y operación
 
-    ```bash
-    git clone https://github.com/spring-projects/spring-petclinic.git
-    ```
+```powershell
+docker compose ps
+(Invoke-WebRequest -UseBasicParsing http://localhost:8080/).StatusCode
+Invoke-RestMethod http://localhost:8080/actuator/health
+docker compose logs --tail 100 app mysql
+docker compose exec -T app id
+docker compose exec -T app java -version
+docker compose exec -T mysql mysql --version
+docker network inspect petclinic_backend
+docker volume inspect petclinic_mysql_data
+```
 
-1. Inside Eclipse or STS:
+Resultados verificados durante la práctica: HTTP 200, Actuator UP, MySQL healthy,
+perfil mysql, tablas y conexión real con usuario no root. Para generar evidencias
+**locales ignoradas** sin publicar entornos ni contraseñas:
 
-    Open the project via `File -> Import -> Maven -> Existing Maven project`, then select the root directory of the cloned repo.
+```powershell
+.\scripts\capture-phase4-evidence.ps1 -OutputDirectory docs/evidencias/verificacion
+```
 
-    Then either build on the command line `./mvnw generate-resources` or use the Eclipse launcher (right-click on project and `Run As -> Maven install`) to generate the CSS. Run the application's main method by right-clicking on it and choosing `Run As -> Java Application`.
+Nunca versionar `.env`, configuración resuelta, `inspect` con variables, logs
+sin revisar ni datos personales. Los scripts enmascaran secretos conocidos, pero
+la revisión manual sigue siendo necesaria.
 
-1. Inside IntelliJ IDEA:
+## Prueba de persistencia
 
-    In the main menu, choose `File -> Open` and select the Petclinic [pom.xml](pom.xml). Click on the `Open` button.
+En una instalación nueva, crear una sola vez desde la UI un propietario ficticio
+con apellido exacto `PersistenciaApe`. Si falta o es ambiguo, detener la prueba.
+Capturar antes, ejecutar `docker compose down` **sin `-v`**, verificar que existe
+el volumen, recrear con `docker compose up -d --no-build` y capturar después.
+No reinsertar al propietario. Comparar ID/datos, IDs nuevos de contenedor, volumen
+y UUID MySQL. Usar el [procedimiento con abortos de seguridad](docs/fase5-persistencia.md#comandos-reproducibles).
 
-    - CSS files are generated from the Maven build. You can build them on the command line `./mvnw generate-resources` or right-click on the `spring-petclinic` project then `Maven -> Generates sources and Update Folders`.
+**Resultado histórico:** propietario ID **11**, todos sus datos conservados;
+contenedores nuevos, mismo volumen y UUID MySQL. En un clon el ID puede variar:
+debe conservarse el valor inicial. No repetir la recreación solo para una captura.
 
-    - A run configuration named `PetClinicApplication` should have been created for you if you're using a recent Ultimate version. Otherwise, run the application by right-clicking on the `PetClinicApplication` main class and choosing `Run 'PetClinicApplication'`.
+## Contenedores frente a máquinas virtuales
 
-1. Navigate to the Petclinic
+| Aspecto | Contenedores, en general | Máquinas virtuales, en general |
+|---|---|---|
+| Aislamiento | Comparten kernel, namespaces/cgroups y permisos | SO/kernel propios, frontera de hipervisor |
+| Recursos | Menor sobrecarga al no tener un SO por servicio | Memoria/disco para cada SO |
+| Portabilidad | OCI para SO/arquitectura compatibles | Imagen de SO y formato/hipervisor compatibles |
+| Arranque | Evita arrancar un SO por aplicación | Incluye arranque del SO |
+| Usos | Desarrollo, CI y servicios reproducibles | SO distintos, cargas heredadas, separación más fuerte |
 
-    Visit [http://localhost:8080](http://localhost:8080) in your browser.
+**Observado, no benchmark VM:** reducción de imagen del 70,17 %, persistencia y
+HTTP verificados. En una muestra local de fase 5: app 0.44 % CPU / 339.3 MiB,
+mysql 1.47 % / 442.5 MiB. El arranque app con MySQL registrado en esa fase fue
+de unos 13,93 s. No son mínimos, dimensionamiento ni costos AWS. No se midieron
+VMs comparables ni la sobrecarga de la VM/WSL2 de Docker Desktop por separado.
 
-## Looking for something in particular?
+## CI heredado, límites y parada segura
 
-|Spring Boot Configuration | Class or Java property files  |
-|--------------------------|---|
-|The Main Class | [PetClinicApplication](https://github.com/spring-projects/spring-petclinic/blob/main/src/main/java/org/springframework/samples/petclinic/PetClinicApplication.java) |
-|Properties Files | [application.properties](https://github.com/spring-projects/spring-petclinic/blob/main/src/main/resources) |
-|Caching | [CacheConfiguration](https://github.com/spring-projects/spring-petclinic/blob/main/src/main/java/org/springframework/samples/petclinic/system/CacheConfiguration.java) |
+Los **tres workflows heredados están solo en `workflow_dispatch`**: no se ejecutan
+por push o pull request. Se conservan para consulta/manual y **no forman parte de
+la validación APE 09**. Sus pruebas PostgreSQL y Kind requieren adaptación antes
+de usarlos. No se ejecutó ni se afirma una suite de CI aprobada.
 
-## Interesting Spring Petclinic branches and forks
+`-DskipTests` compila pruebas pero omite toda su ejecución. Hubo builds,
+Checkstyle y comprobaciones manuales HTTP/SQL/persistencia, no CRUD completo
+automatizado, carga, multi-arquitectura, backup/restauración ni endurecimiento
+de producción. Las cuentas de inicialización y `.env` son para laboratorio.
 
-The Spring Petclinic "main" branch in the [spring-projects](https://github.com/spring-projects/spring-petclinic)
-GitHub org is the "canonical" implementation based on Spring Boot and Thymeleaf. There are
-[quite a few forks](https://spring-petclinic.github.io/docs/forks.html) in the GitHub org
-[spring-petclinic](https://github.com/spring-petclinic). If you are interested in using a different technology stack to implement the Pet Clinic, please join the community there.
+```powershell
+docker compose stop
+docker compose up -d --no-build
+```
 
-## Interaction with other open-source projects
+También `docker compose down` conserva el volumen. **No añadir `-v`, borrar el
+volumen ni realizar limpiezas globales.** No rotar contraseñas de una instalación
+inicializada simplemente editando `.env`.
 
-One of the best parts about working on the Spring Petclinic application is that we have the opportunity to work in direct contact with many Open Source projects. We found bugs/suggested improvements on various topics such as Spring, Spring Data, Bean Validation and even Eclipse! In many cases, they've been fixed/implemented in just a few days.
-Here is a list of them:
+## Informes, APE 10 e inteligencia artificial
 
-| Name | Issue |
-|------|-------|
-| Spring JDBC: simplify usage of NamedParameterJdbcTemplate | [SPR-10256](https://github.com/spring-projects/spring-framework/issues/14889) and [SPR-10257](https://github.com/spring-projects/spring-framework/issues/14890) |
-| Bean Validation / Hibernate Validator: simplify Maven dependencies and backward compatibility |[HV-790](https://hibernate.atlassian.net/browse/HV-790) and [HV-792](https://hibernate.atlassian.net/browse/HV-792) |
-| Spring Data: provide more flexibility when working with JPQL queries | [DATAJPA-292](https://github.com/spring-projects/spring-data-jpa/issues/704) |
+Informes sanitizados: [baseline](docs/fase2-baseline.md),
+[multi-stage](docs/fase3-multistage.md), [Compose](docs/fase4-compose.md),
+[persistencia](docs/fase5-persistencia.md), [documentación](docs/fase6-validacion.md),
+[validación aislada](docs/validacion-final.md) y [publicación](docs/publicacion.md).
+Las evidencias crudas y los commits de trabajo se conservan solo en respaldo local;
+no son enlaces de descarga públicos. Los resultados no se inventaron ni se
+volvieron a ejecutar durante la preparación de privacidad.
 
-## Contributing
+APE 10 reutilizará la imagen en EC2 y sustituirá MySQL por RDS privado, tras
+confirmar arquitectura, permisos, red, presupuesto y TLS `VERIFY_IDENTITY`.
+**No se realizaron acciones AWS ni se publicaron imágenes.** El informe PDF con
+capturas reales y su revisión siguen siendo parte de la entrega académica.
 
-The [issue tracker](https://github.com/spring-projects/spring-petclinic/issues) is the preferred channel for bug reports, feature requests and submitting pull requests.
-
-For pull requests, editor preferences are available in the [editor config](.editorconfig) for easy use in common text editors. Read more and download plugins at <https://editorconfig.org>. All commits must include a __Signed-off-by__ trailer at the end of each commit message to indicate that the contributor agrees to the Developer Certificate of Origin.
-For additional details, please refer to the blog post [Hello DCO, Goodbye CLA: Simplifying Contributions to Spring](https://spring.io/blog/2025/01/06/hello-dco-goodbye-cla-simplifying-contributions-to-spring).
-
-## License
-
-The Spring PetClinic sample application is released under version 2.0 of the [Apache License](https://www.apache.org/licenses/LICENSE-2.0).
+Se utilizó **OpenCode con GPT-6.1 Sol Fast** para revisión, infraestructura,
+documentación y ejecución local asistida. Las cifras proceden de ejecuciones reales
+anteriores, no de simulaciones. La IA no sustituye la autoría original ni la
+comprensión, revisión y responsabilidad académica del estudiante.

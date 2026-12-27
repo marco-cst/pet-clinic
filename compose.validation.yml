@@ -1,0 +1,10 @@
+# Optional isolated validation override; not loaded by the normal Compose command.
+# Use a NEW project (-p), app image tag, private .env and free host port.
+services:
+  app:
+    image: ${VALIDATION_APP_IMAGE:?Set an isolated app image tag}
+    ports: !override
+      - "127.0.0.1:${VALIDATION_APP_PORT:?Set a free isolated host port}:8080"
+    restart: "no"
+  mysql:
+    restart: "no"

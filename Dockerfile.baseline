@@ -1,0 +1,26 @@
+# Conventional baseline: build and runtime intentionally share a single stage.
+# Spring PetClinic: https://github.com/spring-projects/spring-petclinic (Apache-2.0).
+FROM maven:3.9.16-eclipse-temurin-17@sha256:1a352420f7aba21f5ad08df31bab55f74c013fb491f1ae8ab1dd7ff9ed698584
+
+LABEL org.opencontainers.image.title="Spring PetClinic - conventional baseline" \
+      org.opencontainers.image.source="https://github.com/spring-projects/spring-petclinic" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.revision="3be767b4d6ebde5e331302c546d31a3e6884737c"
+
+WORKDIR /app
+
+COPY pom.xml LICENSE.txt README.md ./
+COPY src ./src
+
+# Temporary lab decision: compile tests but skip ALL test execution, including
+# integration tests that could start Docker Compose / Testcontainers containers.
+# Retain sources, Maven, JDK and dependency cache for the baseline measurement.
+RUN mvn --batch-mode --no-transfer-progress -DskipTests clean package
+
+ENV SERVER_PORT=8080 \
+    SPRING_DOCKER_COMPOSE_ENABLED=false
+
+EXPOSE 8080
+
+# Exec form: Java receives container signals directly. CMD is overridable.
+CMD ["java", "-jar", "target/spring-petclinic-4.0.0-SNAPSHOT.jar"]

@@ -4,10 +4,8 @@
 name: Java CI with Maven
 
 on:
-  push:
-    branches: [ main ]
-  pull_request:
-    branches: [ main ]
+  # Inherited workflow: manual only, outside the APE 09 validation.
+  workflow_dispatch:
 
 jobs:
   build:

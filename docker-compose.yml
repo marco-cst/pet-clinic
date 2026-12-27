@@ -1,21 +1,59 @@
+name: petclinic
+
 services:
+  app:
+    image: petclinic:optimized
+    build:
+      context: .
+      dockerfile: Dockerfile
+    platform: linux/amd64
+    pull_policy: never
+    environment:
+      SERVER_PORT: "8080"
+      SPRING_PROFILES_ACTIVE: mysql
+      SPRING_DOCKER_COMPOSE_ENABLED: "false"
+      MYSQL_URL: ${MYSQL_URL:?Set MYSQL_URL in .env}
+      MYSQL_USER: ${MYSQL_USER:?Set a non-root MYSQL_USER in .env}
+      MYSQL_PASS: ${MYSQL_PASS:?Set MYSQL_PASS in .env}
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - backend
+    restart: unless-stopped
+
   mysql:
-    image: mysql:26.10
-    ports:
-      - "3306:3306"
+    image: mysql:8.4@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea
+    platform: linux/amd64
     environment:
-      - MYSQL_ROOT_PASSWORD=
-      - MYSQL_ALLOW_EMPTY_PASSWORD=true
-      - MYSQL_USER=petclinic
-      - MYSQL_PASSWORD=petclinic
-      - MYSQL_DATABASE=petclinic
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:?Set MYSQL_DATABASE in .env}
+      MYSQL_USER: ${MYSQL_USER:?Set a non-root MYSQL_USER in .env}
+      MYSQL_PASSWORD: ${MYSQL_PASS:?Set MYSQL_PASS in .env}
     volumes:
-      - "./conf.d:/etc/mysql/conf.d:ro"
-  postgres:
-    image: postgres:19.0
-    ports:
-      - "5432:5432"
-    environment:
-      - POSTGRES_PASSWORD=petclinic
-      - POSTGRES_USER=petclinic
-      - POSTGRES_DB=petclinic
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          MYSQL_PWD="$${MYSQL_PASSWORD}"
+          mysql --protocol=TCP --host=127.0.0.1 --port=3306
+          --user="$${MYSQL_USER}" --database="$${MYSQL_DATABASE}"
+          --connect-timeout=5 --execute="SELECT 1" > /dev/null 2>&1
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    networks:
+      - backend
+    restart: unless-stopped
+
+networks:
+  backend:
+    driver: bridge
+
+volumes:
+  mysql_data:

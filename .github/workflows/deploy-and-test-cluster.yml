@@ -1,14 +1,8 @@
 name: Deploy and Test Cluster
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'k8s/**'
-  pull_request:
-    branches: [main]
-    paths:
-      - 'k8s/**'
+  # Inherited PostgreSQL/Kind workflow: manual only, outside APE 09.
+  workflow_dispatch:
 
 jobs:
   deploy-and-test-cluster:
