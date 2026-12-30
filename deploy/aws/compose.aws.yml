@@ -1,0 +1,68 @@
+name: ape10-petclinic
+
+services:
+  app:
+    image: marcocst/petclinic@sha256:d3bc1f05cef212483a71e0f2a70f21c414ab0e4d631a2bbef3a722e4e174c18e
+    platform: linux/amd64
+    pull_policy: missing
+    user: "10001:10001"
+    init: true
+    environment:
+      SERVER_PORT: "8080"
+      SPRING_PROFILES_ACTIVE: mysql
+      SPRING_DOCKER_COMPOSE_ENABLED: "false"
+      SPRING_CONFIG_ADDITIONAL_LOCATION: file:/run/config/application-aws.properties
+      SPRING_SQL_INIT_MODE: never
+      MYSQL_USER: petclinic_app
+      MYSQL_URL: "jdbc:mysql://${RDS_HOST:?Set the verified RDS_HOST in .env}:3306/petclinic?sslMode=VERIFY_IDENTITY&connectTimeout=10000&socketTimeout=60000&tcpKeepAlive=true"
+      JAVA_TOOL_OPTIONS: "-Xms64m -Xmx256m -XX:+ExitOnOutOfMemoryError"
+    ports:
+      - "0.0.0.0:80:8080"
+    volumes:
+      - type: bind
+        source: ./application-aws.properties
+        target: /run/config/application-aws.properties
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./certs/rds-truststore.p12
+        target: /run/certs/rds-truststore.p12
+        read_only: true
+        bind:
+          create_host_path: false
+    secrets:
+      - source: app_password
+        target: petclinic.app.password
+      - source: truststore_password
+        target: rds.truststore.password
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 640m
+    mem_reservation: 384m
+    memswap_limit: 640m
+    cpus: 1.0
+    pids_limit: 128
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/actuator/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 90s
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+
+secrets:
+  app_password:
+    file: ./secrets/petclinic.app.password
+  truststore_password:
+    file: ./secrets/rds.truststore.password
