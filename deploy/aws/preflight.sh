@@ -21,11 +21,24 @@ done
 [[ -f state/init-petclinic.complete ]] || { echo 'One-time initialization has not completed.' >&2; exit 1; }
 [[ -z $(ss -H -ltn '( sport = :80 )') ]] || { echo 'Port 80 is already occupied; do not stop other services automatically.' >&2; exit 1; }
 available=$(awk '/^MemAvailable:/ { print $2 }' /proc/meminfo)
-[[ $available -ge 786432 ]] || { echo 'Less than 768 MiB currently available. Inspect host workloads before deploying; do not resize or stop anything automatically.' >&2; exit 1; }
+swap_total=$(awk '/^SwapTotal:/ { print $2 }' /proc/meminfo)
+swap_free=$(awk '/^SwapFree:/ { print $2 }' /proc/meminfo)
+[[ $available -ge 460800 ]] || { echo 'Less than 450 MiB RAM available; stop and inspect host workloads.' >&2; exit 1; }
+# A 1 GiB swap file loses a header page. Allow 1 MiB for metadata, not 1 GiB of usable pages.
+[[ $swap_total -ge 1047552 ]] || { echo 'At least a 1 GiB active swap file (1023 MiB usable minimum) is required.' >&2; exit 1; }
+[[ $swap_free -ge 786432 ]] || { echo 'Less than 768 MiB swap free; inspect pressure before deploying.' >&2; exit 1; }
+printf 'Admission: RAM available=%s KiB; swap total=%s KiB, free=%s KiB. This is not a guarantee of sufficient memory.\n' "$available" "$swap_total" "$swap_free"
 disk_available=$(df -Pk /var/lib/docker | awk 'NR==2 { print $4 }')
 [[ $disk_available -ge 1048576 ]] || { echo 'Less than 1 GiB free for Docker. Inspect storage without pruning or resizing automatically.' >&2; exit 1; }
 docker version --format 'Server={{.Server.Version}}'
 docker compose version
+docker info --format '{"MemoryLimit":{{json .MemoryLimit}},"SwapLimit":{{json .SwapLimit}},"CgroupVersion":{{json .CgroupVersion}}}' | python3 -c '
+import json,sys
+i=json.load(sys.stdin)
+assert i["MemoryLimit"] and i["SwapLimit"], "Kernel/Docker cannot enforce RAM/swap limits; do not deploy"
+assert str(i["CgroupVersion"]) in ("1","2"), "Unknown cgroup implementation"
+print("Docker/kernel RAM and swap limits supported; cgroup v"+str(i["CgroupVersion"]))
+'
 docker compose --env-file .env -f compose.aws.yml config --quiet
 initialized_host=$(sed -n 's/^RDS_HOST=//p' state/init-petclinic.complete)
 docker compose --env-file .env -f compose.aws.yml config --format json | python3 -c '
@@ -37,6 +50,9 @@ assert "CHANGE_ME" not in u and ".us-east-2.rds.amazonaws.com:3306/petclinic?" i
 assert "sslMode=VERIFY_IDENTITY" in u and e["MYSQL_USER"]=="petclinic_app"
 assert u.startswith("jdbc:mysql://"+sys.argv[1]+":3306/petclinic?")
 assert set(c["services"])=={"app"}
+app=c["services"]["app"]
+assert int(app["mem_limit"])==536870912 and int(app["memswap_limit"])==805306368
+assert "-Xmx256m" in e["JAVA_TOOL_OPTIONS"] and app["read_only"]
 print("Compose valid: app only, private RDS DNS, strict TLS, no secret values displayed.")
 ' "$initialized_host"
 image=marcocst/petclinic@sha256:d3bc1f05cef212483a71e0f2a70f21c414ab0e4d631a2bbef3a722e4e174c18e

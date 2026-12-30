@@ -1,9 +1,12 @@
 # APE 10 — Fase 5: artefactos de inicialización y despliegue
 
-**Estado: preparados y validados localmente; no desplegados.** Trabajo realizado
-el 30-12-2026 en el clon independiente, rama `ape10`, HEAD `73a5368`. No hubo
-conexiones AWS/SSH/SCP, instalaciones en EC2, ejecución de SQL remoto, arranque de
-contenedores, reconstrucción/publicación de imagen, commits ni push a GitHub.
+**Estado actualizado:** el usuario completó instalación, truststore e inicialización
+en EC2/RDS (capturas **33–37**). El primer preflight se detuvo por memoria (captura
+**38**); la aplicación todavía no se declara desplegada. Se trabaja en el clon
+permanente, rama `ape10`, basado en `73a5368`, con commits locales de consolidación.
+El agente no ejecutó comandos AWS/SSH/SCP ni SQL remoto; no hubo reconstrucción,
+republicación de imagen o push a GitHub. Los resultados remotos siguientes son
+**comunicados por el usuario**, no verificados mediante una conexión del agente.
 
 Spring PetClinic conserva su autoría de Spring Projects y contribuidores,
 [Apache 2.0](../../LICENSE.txt) y el historial original:
@@ -14,10 +17,15 @@ https://github.com/spring-projects/spring-petclinic.git.
 Según la comprobación manual del estudiante: Ohio (`us-east-2`), EC2 t3.micro de
 1 GiB, Amazon Linux 2023 x86_64, IP privada `10.0.10.29`; RDS MySQL 8.4.13 privado,
 sin acceso público, con 3306 limitado al grupo de seguridad EC2. El cliente
-MariaDB 10.5.29 y TLS verificado ya funcionan. Docker/Compose aún no están
-instalados en EC2; Apache/Nginx están inactivos.
+MariaDB 10.5.29 y TLS verificado ya funcionan. Docker CLI **25.0.14**, Engine
+**25.0.18** y Compose **v5.6.1** están instalados; Docker está activo y habilitado.
+Apache/Nginx están inactivos. No es necesario repetir la instalación.
 
-La base `petclinic` ya existe, vacía, con `utf8mb4`/`utf8mb4_unicode_ci`.
+La base `petclinic` ya fue inicializada: **7 tablas y 47 registros** originales,
+con `utf8mb4`/`utf8mb4_unicode_ci`. La cuenta `petclinic_app@10.0.10.29` tiene
+únicamente SELECT/INSERT/UPDATE/DELETE sobre `petclinic`. Se verificaron TLS 1.3
+y `TLS_AES_256_GCM_SHA384`. El PKCS12 contiene **tres CA raíz**, modo `0444`,
+y su contraseña tiene propietario `10001:10001` y modo `0400`.
 `ape08_db` debe permanecer intacta. **Estos datos no se volvieron a consultar**
 desde esta sesión. El endpoint real se configura en EC2, en un `.env` ignorado;
 no se replica aquí. Se utiliza el bundle oficial ya descargado en
@@ -48,6 +56,8 @@ Todos los artefactos están separados del despliegue local del APE 09:
 | [prepare-truststore.sh](../../deploy/aws/prepare-truststore.sh) | Construcción offline del truststore a partir del bundle oficial existente |
 | [init-db.sh](../../deploy/aws/init-db.sh) | Inicialización única con precondiciones, cuenta nueva, permisos mínimos y verificación TLS |
 | [preflight.sh](../../deploy/aws/preflight.sh) | Comprobaciones previas, sin iniciar app ni modificar RDS |
+| [prepare-swap.sh](../../deploy/aws/prepare-swap.sh) | Preparación manual e idempotente de 1 GiB de Swap, sin sobrescribir archivos desconocidos |
+| [monitor-startup.sh](../../deploy/aws/monitor-startup.sh), [recover-startup.sh](../../deploy/aws/recover-startup.sh) | Monitorización limitada y parada segura únicamente de la app verificada |
 | [sql/schema.sql](../../deploy/aws/sql/schema.sql), [sql/data.sql](../../deploy/aws/sql/data.sql) | Copias de los originales, únicamente normalizadas a LF |
 | [sql/SHA256SUMS](../../deploy/aws/sql/SHA256SUMS) | Integridad de las dos copias antes de importar |
 | [sql/verify.sql](../../deploy/aws/sql/verify.sql) | Lecturas con la cuenta app: TLS, grants y recuentos |
@@ -57,7 +67,10 @@ No se alteraron `src/`, Dockerfiles, Compose, `.env.example` originales, licenci
 ni el informe de fase 2. No se copió el antiguo `user.sql`, que contiene una
 contraseña de ejemplo y `GRANT ALL PRIVILEGES` inadecuados para este despliegue.
 
-## 3. Inicialización única y cuenta de aplicación
+## 3. Inicialización única y cuenta de aplicación — ya completada
+
+**No volver a ejecutar `init-db.sh`.** La descripción siguiente conserva el
+procedimiento original y sus salvaguardas; no es una instrucción de repetirlo.
 
 El inicializador solo acepta `--database=petclinic`; **no crea ni modifica otras
 bases**. Antes de escribir comprueba:
@@ -85,8 +98,8 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON petclinic.*
   TO 'petclinic_app'@'10.0.10.29';
 ```
 
-**No ejecutar ese ejemplo SQL directamente:** ejecutar el inicializador que genera
-el secreto. No hay `CREATE USER IF NOT EXISTS`, `GRANT ALL`, permisos DDL de
+**No ejecutar ese ejemplo SQL ni repetir el inicializador:** la cuenta ya existe.
+No hay `CREATE USER IF NOT EXISTS`, `GRANT ALL`, permisos DDL de
 aplicación, permisos globales o acceso concedido a `ape08_db`.
 
 El host de la cuenta presupone el SNAT normal del bridge Docker hacia la ENI
@@ -95,7 +108,7 @@ automáticamente a `%`. Después de importar, se verifica con `petclinic_app`, n
 con admin; el secreto se entrega al cliente en un archivo temporal privado,
 no en argv/env. `SHOW GRANTS` no consulta hashes de autenticación.
 
-Se esperan **7 tablas y 47 filas originales**:
+El usuario confirmó **7 tablas y 47 filas originales**:
 
 | Tabla | Filas |
 |---|---:|
@@ -132,6 +145,9 @@ Genera un PKCS12 usando `keytool` y una contraseña aleatoria, también sin newl
 El modo `--check-only` solo comprueba el bundle; no acredita por sí mismo su origen
 oficial ni prueba una conexión RDS.
 
+**El truststore real ya está preparado: no volver a ejecutar el script ni rotar
+su contraseña en esta continuación.**
+
 Montajes de app:
 
 - `application-aws.properties` → `/run/config/application-aws.properties`, solo lectura.
@@ -159,9 +175,10 @@ MariaDB comunicada por el estudiante no sustituye la prueba JDBC/Java pendiente.
 
 | Parámetro | Propuesta |
 |---|---|
-| Límite duro contenedor | 640 MiB (`671088640` bytes) |
+| Límite duro contenedor | 512 MiB (`536870912` bytes) |
 | Objetivo blando `mem_reservation` | 384 MiB, no reserva garantizada |
-| Memoria+swap máxima | 640 MiB; no se añade presupuesto de swap |
+| Memoria+swap máxima | 768 MiB: 512 MiB RAM + hasta 256 MiB Swap de contenedor |
+| Swap del host | Archivo de 1 GiB, preparación manual, pendiente de ejecutar |
 | Heap JVM | `-Xms64m -Xmx256m`; salida ante OOM |
 | CPU / procesos | 1 CPU de cuota; 128 PID/hilos |
 | Pool Hikari | Máximo 3, mínimo idle 1; cuenta SQL limitada a 5 |
@@ -169,13 +186,17 @@ MariaDB comunicada por el estudiante no sustituye la prueba JDBC/Java pendiente.
 | Temporales | tmpfs `/tmp` de hasta 64 MiB, contabilizado en el contenedor |
 | Logs Docker | 2 archivos de hasta 5 MiB |
 
-El heap no es toda la memoria: faltan metaspace, código, buffers, hilos, TLS y
-tmpfs. El límite deja unos 384 MiB nominales del GiB para SO/Docker y otros usos,
-pero **no demuestra suficiencia**. `preflight.sh` exige al menos 768 MiB disponibles
-antes de empezar; si no los hay, se revisa el host sin detener servicios ni cambiar
-el tamaño de instancia automáticamente. Quedan pendientes arranque, RSS, OOM,
-CPU/créditos y latencia reales. `restart: unless-stopped` puede producir reinicios
-repetidos si hay OOM o mala conectividad: observar antes de dar por válido.
+El host reportó **913 MiB totales, 500 MiB disponibles y 0 Swap**: el umbral original
+de 768 MiB no era viable. El heap no es toda la memoria: faltan metaspace, código,
+buffers, hilos, TLS y tmpfs. Ahora se exige RAM disponible ≥450 MiB, Swap activa
+correspondiente al fichero de 1 GiB (mínimo usable 1023 MiB por su cabecera), Swap
+libre ≥768 MiB y soporte real de límites RAM/Swap por Docker/kernel.
+**No es garantía de suficiencia**: el límite de 512 MiB aún puede ejercer presión
+sobre 500 MiB disponibles. Se conserva heap máximo 256 MiB y se limita la Swap
+de app a 256 MiB para amortiguar picos, no para sostener una carga sobredimensionada.
+Los reinicios se acotan con `on-failure:3`; no se reanuda automáticamente tras
+reiniciar el daemon/host. Véanse justificación, monitorización, recuperación y
+continuación segura en [ajuste-memoria-t3micro.md](ajuste-memoria-t3micro.md).
 
 Rootfs de solo lectura, usuario 10001, capacidades eliminadas y
 `no-new-privileges`; escritura únicamente en tmpfs. Estos controles necesitan
@@ -187,8 +208,12 @@ No se añadió autenticación a PetClinic ni HTTPS web: es una entrega de labora
 con datos ficticios. Limitar 80 en el grupo de seguridad a los orígenes de prueba
 autorizados; SSH 22 restringido. TLS JDBC protege app→RDS, no navegador→EC2.
 
-## 6. Secuencia manual preparada — no ejecutada
+## 6. Secuencia original — referencia histórica, no repetir A–E
 
+**Los pasos A–E ya fueron realizados por el usuario (capturas 33–37). No repetir
+la transferencia completa, instalación, generación de secretos/truststore o SQL.**
+Para continuar usar únicamente la secuencia de captura 39 del
+[ajuste de memoria](ajuste-memoria-t3micro.md#continuacion-manual-captura-39).
 **Si falla cualquier paso, detenerse.** No ejecutar la inicialización sobre un
 esquema poblado, no borrar volúmenes/tablas ni modificar `ape08_db` para resolver
 errores. Las operaciones de instalación, bootstrap y arranque siguientes solo
@@ -197,7 +222,7 @@ se ejecutarán manualmente en la fase autorizada correspondiente.
 ### A. Crear directorios desde la sesión EC2 ya abierta
 
 ```bash
-mkdir -p "$HOME/ape10/aws/sql"
+# HISTÓRICO: mkdir -p "$HOME/ape10/aws/sql"
 ```
 
 ### B. Transferir únicamente artefactos desde Windows
@@ -212,10 +237,9 @@ $ipPublica = '<IP_PUBLICA_ACTUAL_EC2>'
 $archivos = @('compose.aws.yml', 'env.example', 'application-aws.properties',
     'install-docker.sh', 'prepare-truststore.sh', 'init-db.sh', 'preflight.sh') |
     ForEach-Object { Join-Path (Get-Location) "deploy/aws/$_" }
-scp -i $clave @archivos "ec2-user@${ipPublica}:ape10/aws/"
-if ($LASTEXITCODE -ne 0) { throw 'Transferencia incompleta; detenerse.' }
-scp -i $clave deploy/aws/sql/schema.sql deploy/aws/sql/data.sql deploy/aws/sql/verify.sql deploy/aws/sql/SHA256SUMS "ec2-user@${ipPublica}:ape10/aws/sql/"
-if ($LASTEXITCODE -ne 0) { throw 'SQL transferido parcialmente; detenerse.' }
+# HISTÓRICO, NO EJECUTAR: transferencia inicial ya completada.
+# scp -i $clave @archivos "ec2-user@${ipPublica}:ape10/aws/"
+# scp -i $clave deploy/aws/sql/schema.sql deploy/aws/sql/data.sql deploy/aws/sql/verify.sql deploy/aws/sql/SHA256SUMS "ec2-user@${ipPublica}:ape10/aws/sql/"
 ```
 
 No se transfieren `contexto/`, evidencias, `.env`, secretos, claves, truststores
@@ -232,7 +256,7 @@ bash -n install-docker.sh
 bash -n prepare-truststore.sh
 bash -n init-db.sh
 bash -n preflight.sh
-sudo bash install-docker.sh
+# HISTÓRICO, ya instalado: sudo bash install-docker.sh
 sudo docker version
 sudo docker compose version
 ```
@@ -252,11 +276,8 @@ versión que suministre `dnf` se debe confirmar en esa EC2.
 
 ```bash
 cd "$HOME/ape10/aws"
-read -r -p 'Endpoint RDS de Ohio ya verificado: ' RDS_HOST
-# Crear una sola vez; si .env ya existe, revisar sin sobrescribirlo.
-( set -e; test ! -e .env; umask 077; printf 'RDS_HOST=%s\n' "$RDS_HOST" > .env )
-bash prepare-truststore.sh --check-only "$HOME/ape10/certs/us-east-2-bundle.pem"
-sudo bash prepare-truststore.sh "$HOME/ape10/certs/us-east-2-bundle.pem"
+# HISTÓRICO: .env y truststore ya existen; no escribirlos de nuevo.
+# sudo bash prepare-truststore.sh "$HOME/ape10/certs/us-east-2-bundle.pem"
 ```
 
 No usar `source .env`, copiar contraseñas allí, imprimir los secretos o importar
@@ -265,12 +286,11 @@ su rotación requiere un procedimiento separado.
 
 ### E. EC2: inicialización única de `petclinic`
 
-Antes de ejecutar, confirmar nuevamente que está vacía y que no hay otro operador
-inicializando. El precheck lo vuelve a comprobar sin modificar datos.
+Ya completada. La base no está vacía; no repetir, borrar marcadores ni recrear la cuenta.
 
 ```bash
 cd "$HOME/ape10/aws"
-sudo bash init-db.sh "$RDS_HOST" "$HOME/ape10/certs/us-east-2-bundle.pem" 10.0.10.29
+# HISTÓRICO, NO EJECUTAR: sudo bash init-db.sh "$RDS_HOST" "$HOME/ape10/certs/us-east-2-bundle.pem" 10.0.10.29
 ```
 
 Responder a las solicitudes de contraseña admin **solo en esa terminal**. La
@@ -293,13 +313,15 @@ resolver suprimiendo verificaciones o mostrando contraseñas.
 
 ### G. Solo tras autorización posterior: descarga y arranque reales
 
-**No ejecutado ni autorizado automáticamente por esta preparación.** Se deja el
-comando reproducible para la fase de despliegue:
+**No ejecutado ni autorizado automáticamente por esta preparación.** Esta secuencia
+simple queda sustituida por el arranque monitorizado y con recuperación del
+[ajuste de memoria](ajuste-memoria-t3micro.md#continuacion-manual-captura-39).
 
 ```bash
 cd "$HOME/ape10/aws"
-sudo docker compose --env-file .env -f compose.aws.yml pull app
-sudo docker compose --env-file .env -f compose.aws.yml up -d --no-build --pull never app
+# No arrancar sin Swap/preflight/monitorización del procedimiento actualizado.
+# sudo docker compose --env-file .env -f compose.aws.yml pull app
+# sudo docker compose --env-file .env -f compose.aws.yml up -d --no-build --pull never app
 sudo docker compose --env-file .env -f compose.aws.yml ps
 sudo docker compose --env-file .env -f compose.aws.yml logs --tail 80 app
 curl --fail http://127.0.0.1/actuator/health
@@ -315,9 +337,9 @@ posterior de lectura/escritura y persistencia sobre RDS.
 
 | Comprobación | Resultado |
 |---|---|
-| Git | `ape10` en `73a5368`; originales versionados sin cambios; informe fase 2 intacto |
+| Git | `ape10` descendiente de `73a5368`; aplicación/APE 09 sin cambios; informe fase 2 intacto |
 | SQL | Dos copias idénticas salvo LF; hashes correctos; 7 tablas y 47 semillas originales |
-| Bash | Sintaxis válida de los 4 scripts, sin ejecutar instalador/init/preflight |
+| Bash | Sintaxis válida de 7 scripts; 25 escenarios aislados de Swap/preflight/monitorización/recuperación aprobados |
 | Compose | `config --quiet` y JSON válidos usando hostname de prueba `.invalid`; solo app, sin build/MySQL |
 | Secretos | No presentes en entorno; mounts/targets y exclusiones comprobados; ningún secreto real creado localmente |
 | Imagen remota | Descriptor OCI y manifiesto `linux/amd64` comprobados en Docker Hub, sin pull |
@@ -345,13 +367,14 @@ git diff --stat -- src Dockerfile Dockerfile.baseline docker-compose.yml
 docker compose --env-file deploy/aws/env.example -f deploy/aws/compose.aws.yml config --quiet
 docker buildx imagetools inspect marcocst/petclinic@sha256:d3bc1f05cef212483a71e0f2a70f21c414ab0e4d631a2bbef3a722e4e174c18e
 git check-ignore -v -- deploy/aws/.env deploy/aws/secrets/petclinic.app.password deploy/aws/certs/rds-truststore.p12 docs/evidencias/ape10/fase5/validation-report.json
-$r = Get-Content -Raw docs/evidencias/ape10/fase5/validation-report.json | ConvertFrom-Json
-$r | Select-Object BashScriptsSyntaxValidated, ComposeConfigurationValid, OriginalSqlCopiesMatchAfterLfNormalization, OfflinePublicCaParsingAndPkcs12ImportPassed, AwsAccessed, SshOrScpExecuted | Format-List
+$r = Get-Content -Raw docs/evidencias/ape10/consolidacion/memory-validation.json | ConvertFrom-Json
+$r | Select-Object BashScriptsSyntaxValidated, SimulationCasesPassed, Compose512MiBRam768MiBCombinedValidated, ActualKernelSwapChanged, ActualDockerResourcesChanged, RemoteCommandsExecuted | Format-List
 ```
 
-**Después, solo cuando se ejecuten manualmente los pasos autorizados:** versiones
-Docker/Compose; conteo de CA sin claves; salida final de inicialización/grants/TLS
-sin contraseñas; preflight; estado/health/CPU/memoria y una lectura/escritura web.
+**Ya documentado por el usuario:** capturas 33–37 (herramientas, truststore, SQL y
+TLS), captura 38 (memoria insuficiente). No repetirlas. **Pendiente para captura
+39:** Swap/preflight y, al ejecutar el arranque autorizado, salud, OOM, memoria,
+Swap y una prueba posterior de lectura/escritura.
 Describir qué se comprobó y cuándo, separando resultados comunicados, validación
 local y pruebas futuras. No mostrar archivos de secretos, SQL temporal, hashes
 de autenticación, configuración Docker completa o credenciales. Revisar cualquier

@@ -43,12 +43,14 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    mem_limit: 640m
+    mem_limit: 512m
     mem_reservation: 384m
-    memswap_limit: 640m
+    # Docker 25: total RAM + swap. 768m - 512m = at most 256 MiB swap.
+    memswap_limit: 768m
     cpus: 1.0
     pids_limit: 128
-    restart: unless-stopped
+    # Bounded retries for the first measured startup; no endless OOM loop.
+    restart: "on-failure:3"
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/actuator/health || exit 1"]
       interval: 30s
