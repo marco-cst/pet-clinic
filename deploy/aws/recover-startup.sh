@@ -6,8 +6,9 @@ umask 077
 [[ $(id -u) -eq 0 ]] || { echo 'Run with sudo bash recover-startup.sh.' >&2; exit 1; }
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 cd "$root"
-mapfile -t ids < <(docker compose --env-file .env -f compose.aws.yml ps -aq app)
-if [[ ${#ids[@]} -eq 0 ]]; then echo 'No app container to stop; no changes made.'; exit 0; fi
+ids_output=$(docker compose --env-file .env -f compose.aws.yml ps -aq app)
+if [[ -z $ids_output ]]; then echo 'No app container to stop; no changes made.'; exit 0; fi
+mapfile -t ids <<< "$ids_output"
 [[ ${#ids[@]} -eq 1 && -n ${ids[0]} ]] || { echo 'Unexpected app count; review without stopping other resources.' >&2; exit 1; }
 id=${ids[0]}
 docker inspect --format '{"Project":{{json (index .Config.Labels "com.docker.compose.project")}},"Service":{{json (index .Config.Labels "com.docker.compose.service")}},"Image":{{json .Config.Image}}}' "$id" | python3 -c '
@@ -29,6 +30,10 @@ if command -v journalctl >/dev/null; then
     journalctl -k --since '-10 minutes' --no-pager | grep -Ei 'out of memory|oom-kill|killed process' > "$out/kernel-private.log" || true
 fi
 docker stop --time 30 "$id"
+helper=/usr/local/libexec/ape10-encrypted-swap
+if [[ -f $helper && ! -L $helper && $(stat -c '%u:%g:%a' "$helper") == 0:0:755 ]] && cmp -s "$root/prepare-swap.sh" "$helper"; then
+    "$helper" verify > "$out/encrypted-swap-status.txt" 2>&1 || true
+fi
 free -m > "$out/host-memory-after-stop.txt"
 printf 'Only the verified APE 10 app was stopped. Diagnostics are private: %s\n' "${out#$root/}"
-echo 'Do not upload raw logs, remove swap under pressure, rerun bootstrap or blindly restart. Review the cause and authorize a single revised attempt.'
+echo 'Encrypted swap is deliberately kept active. Do not upload raw logs, rerun bootstrap or close mappings under pressure. Review before another attempt or guarded swap deactivation.'

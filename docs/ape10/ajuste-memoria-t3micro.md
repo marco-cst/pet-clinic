@@ -1,5 +1,9 @@
 # APE 10 — Consolidación y ajuste de memoria de t3.micro
 
+**Actualización de seguridad:** el EBS raíz se confirmó sin cifrar y el preparador
+convencional de `7f2a4e1` nunca se ejecutó. La preparación vigente exige
+[Swap cifrada](swap-cifrada.md); no activar directamente ningún fichero de respaldo.
+
 ## Estado y conservación
 
 El repositorio completo se trasladó por **copia**, sin borrar el temporal ni tocar
@@ -46,7 +50,7 @@ Desktop, no un pico garantizado ni un benchmark de EC2.
 
 | Parámetro | Decisión provisional |
 |---|---|
-| Swap del host | Fichero de **1 GiB** en EBS existente; root:root 0600 |
+| Swap del host | **1 GiB cifrado** con loop + dm-crypt; respaldo root:root 0600 |
 | RAM máxima del contenedor | **512 MiB** (`536870912` bytes) |
 | `memswap_limit` | **768 MiB** (`805306368` bytes): suma RAM+Swap, no 768 MiB de Swap |
 | Swap máxima del contenedor | **256 MiB**; se deja el resto de Swap del host para otras necesidades |
@@ -81,30 +85,29 @@ de disco Docker del preflight. La capacidad facturada no aumenta, pero presión
 de E/S, latencia y créditos CPU pueden afectar rendimiento/costos. No se promete
 que Swap elimine OOM o haga adecuada cualquier carga en t3.micro.
 
-Swap puede contener páginas con secretos. **0600 no cifra el fichero**: confirmar
-manualmente el cifrado y la política de snapshots del EBS raíz existente antes
-de habilitarla si la política del laboratorio lo exige; no inferirlo del cifrado
-de RDS. Este procedimiento no cambia el volumen ni el cifrado y no consulta AWS.
+Swap puede contener páginas con secretos. **0600 no cifra el fichero**: dado que
+el EBS raíz no está cifrado, se incorpora dm-crypt con clave efímera. Esto no cifra
+credenciales/otros archivos ya almacenados en EBS ni modifica el cifrado del volumen.
 
 ## Preparador Swap seguro
 
-[prepare-swap.sh](../../deploy/aws/prepare-swap.sh) solo prepara `/swapfile-ape10`:
+[prepare-swap.sh](../../deploy/aws/prepare-swap.sh) prepara exclusivamente el
+respaldo propio y el mapper cifrado descritos en [swap-cifrada.md](swap-cifrada.md):
 
 - Exige root, AL2023 x86_64, ext4/xfs, espacio y utilidades del sistema.
 - No reemplaza enlaces simbólicos, archivos desconocidos, tamaños/modos/propietarios
   inesperados, hardlinks ni ficheros dispersos. No reformatea un Swap existente.
-- Crea el fichero exclusivo con `dd` y sincronización, etiqueta `ape10-swap`, 0600.
-- Reconoce un fichero propio válido y ya activo: repetir no vuelve a escribirlo.
-- Revisa conflictos/duplicados en `/etc/fstab`, se bloquea con `flock`, valida la
-  copia candidata y conserva un backup antes de actualizarla atómicamente.
-- Añade una sola entrada `sw,nofail`; una entrada válida existente se conserva.
-  No borra entradas duplicadas ajenas ni adopta referencias ambiguas por UUID/label.
-- No hace `swapoff`, resize, limpieza, parada de servicios o cambios de secretos.
+- Crea el respaldo exclusivo con `dd` y sincronización; no lo formatea ni activa
+  como Swap. Solo usa mkswap/swapon sobre el mapper dm-crypt reconocido.
+- Repetir una activación válida no recrea clave ni cabecera. Otro boot genera una
+  clave nueva mediante el RNG del kernel, sin escribirla en disco o logs.
+- Se bloquea con `flock`; no modifica fstab/crypttab. Persiste mediante una unidad
+  systemd opcional, tardía y con tiempo limitado, sin dependencia crítica de boot.
+- La desactivación es una acción separada y guardada, solo para dispositivos propios;
+  no se usa durante recuperación de app bajo presión. No cambia secretos o datos.
 
-Si falla la asignación, queda un fichero parcial **para revisión**, no para
-reformatearlo a ciegas. Si falla la persistencia tras activar Swap, se puede
-revisar y repetir el procedimiento idempotente; no borrar el fichero activo.
-El backup de fstab queda bajo `/etc/fstab.ape10-before-*`; nunca publicarlo.
+Si falla la asignación/activación, se conserva estado parcial **para revisión**;
+no se adopta ni formatea un dispositivo desconocido. No borrar el respaldo activo.
 
 ## Continuacion manual: captura 39
 
@@ -119,7 +122,7 @@ No copiar la clave ni desactivar la comprobación de identidad SSH.
 ```powershell
 $clave = '<RUTA_LOCAL_CLAVE_PEM>'
 $ipPublica = '<IP_PUBLICA_ACTUAL_EC2>'
-$actualizados = @('compose.aws.yml', 'preflight.sh', 'prepare-swap.sh',
+$actualizados = @('ape10-encrypted-swap.service', 'preflight.sh', 'prepare-swap.sh',
     'monitor-startup.sh', 'recover-startup.sh') |
     ForEach-Object { Join-Path (Get-Location) "deploy/aws/$_" }
 scp -i $clave @actualizados "ec2-user@${ipPublica}:ape10/aws/"
@@ -136,17 +139,20 @@ set -euo pipefail
 cd "$HOME/ape10/aws"
 for f in prepare-swap.sh preflight.sh monitor-startup.sh recover-startup.sh; do bash -n "$f"; done
 sudo bash prepare-swap.sh
+sudo /usr/local/libexec/ape10-encrypted-swap verify
+sudo cryptsetup status ape10-swap
 free -m
 sudo swapon --show
-sudo stat -c '%U:%G %a %s %n' /swapfile-ape10
-sudo awk '$1=="/swapfile-ape10" && $0 !~ /^[[:space:]]*#/ {print}' /etc/fstab
+sudo stat -c '%U:%G %a %s %n' /var/lib/ape10-encrypted-swap/backing.bin
 sudo docker compose --env-file .env -f compose.aws.yml config --quiet
 sudo bash preflight.sh
 )
 ```
 
-**Captura 39:** salida real de Swap, 0600, tamaño de 1 GiB, entrada única de fstab
-y preflight con RAM/Swap disponibles y soporte de límites Docker. Si RAM sigue
+**Captura 39:** cadena respaldo→loop→dm-crypt, 0600, tamaño de 1 GiB, unidad opcional
+habilitada/activa y preflight con RAM/Swap y soporte de límites Docker. No hay
+entrada nueva de fstab. Usar el procedimiento completo de [Swap cifrada](swap-cifrada.md).
+Si RAM sigue
 por debajo de 450 MiB, Swap libre por debajo de 768 MiB, o el kernel no limita
 Swap, detenerse: no quitar controles, parar otros servicios o redimensionar.
 Si ya existe Swap de otra procedencia o fstab conflictivo, el preparador se detiene
@@ -233,8 +239,10 @@ No prueban soporte efectivo del kernel EC2 ni rendimiento de Java: preflight y
 monitorización lo comprobarán manualmente. Las evidencias de copia y pruebas se
 guardan únicamente en `docs/evidencias/ape10/consolidacion/`, ignorado.
 
-Resultado local: **25 escenarios simulados aprobados** (incluyen segunda ejecución
+Resultado histórico de `7f2a4e1`: **25 escenarios simulados aprobados** (incluyen segunda ejecución
 sin reformatear/duplicar fstab, espacio insuficiente, archivos desconocidos,
 permisos incorrectos, fstab inválido, umbrales RAM/Swap, falta de soporte del
 kernel, rechazo de secretos inseguros o digest incorrecto, OOM/reinicio y protección
 de otros proyectos durante recuperación), **7 scripts Bash** con sintaxis válida.
+Esas pruebas no acreditan dm-crypt real. La batería nueva de cifrado y sus límites
+se documentan por separado en [swap-cifrada.md](swap-cifrada.md).

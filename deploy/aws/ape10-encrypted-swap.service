@@ -1,0 +1,19 @@
+[Unit]
+Description=APE 10 optional encrypted swap with a per-activation ephemeral key
+After=local-fs.target systemd-modules-load.service
+RequiresMountsFor=/var/lib/ape10-encrypted-swap
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+UMask=0077
+RuntimeDirectory=ape10-encrypted-swap
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+ExecStart=/usr/local/libexec/ape10-encrypted-swap activate
+ExecStop=/usr/local/libexec/ape10-encrypted-swap deactivate
+TimeoutStartSec=60
+TimeoutStopSec=60
+
+[Install]
+WantedBy=multi-user.target

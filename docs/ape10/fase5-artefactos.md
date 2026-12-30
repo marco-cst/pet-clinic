@@ -56,7 +56,7 @@ Todos los artefactos están separados del despliegue local del APE 09:
 | [prepare-truststore.sh](../../deploy/aws/prepare-truststore.sh) | Construcción offline del truststore a partir del bundle oficial existente |
 | [init-db.sh](../../deploy/aws/init-db.sh) | Inicialización única con precondiciones, cuenta nueva, permisos mínimos y verificación TLS |
 | [preflight.sh](../../deploy/aws/preflight.sh) | Comprobaciones previas, sin iniciar app ni modificar RDS |
-| [prepare-swap.sh](../../deploy/aws/prepare-swap.sh) | Preparación manual e idempotente de 1 GiB de Swap, sin sobrescribir archivos desconocidos |
+| [prepare-swap.sh](../../deploy/aws/prepare-swap.sh), [ape10-encrypted-swap.service](../../deploy/aws/ape10-encrypted-swap.service) | 1 GiB de Swap cifrada, clave efímera y unidad opcional; no se activa el respaldo directamente |
 | [monitor-startup.sh](../../deploy/aws/monitor-startup.sh), [recover-startup.sh](../../deploy/aws/recover-startup.sh) | Monitorización limitada y parada segura únicamente de la app verificada |
 | [sql/schema.sql](../../deploy/aws/sql/schema.sql), [sql/data.sql](../../deploy/aws/sql/data.sql) | Copias de los originales, únicamente normalizadas a LF |
 | [sql/SHA256SUMS](../../deploy/aws/sql/SHA256SUMS) | Integridad de las dos copias antes de importar |
@@ -178,7 +178,7 @@ MariaDB comunicada por el estudiante no sustituye la prueba JDBC/Java pendiente.
 | Límite duro contenedor | 512 MiB (`536870912` bytes) |
 | Objetivo blando `mem_reservation` | 384 MiB, no reserva garantizada |
 | Memoria+swap máxima | 768 MiB: 512 MiB RAM + hasta 256 MiB Swap de contenedor |
-| Swap del host | Archivo de 1 GiB, preparación manual, pendiente de ejecutar |
+| Swap del host | Mapper dm-crypt de 1 GiB sobre respaldo propio; preparación manual pendiente |
 | Heap JVM | `-Xms64m -Xmx256m`; salida ante OOM |
 | CPU / procesos | 1 CPU de cuota; 128 PID/hilos |
 | Pool Hikari | Máximo 3, mínimo idle 1; cuenta SQL limitada a 5 |
@@ -190,13 +190,18 @@ El host reportó **913 MiB totales, 500 MiB disponibles y 0 Swap**: el umbral or
 de 768 MiB no era viable. El heap no es toda la memoria: faltan metaspace, código,
 buffers, hilos, TLS y tmpfs. Ahora se exige RAM disponible ≥450 MiB, Swap activa
 correspondiente al fichero de 1 GiB (mínimo usable 1023 MiB por su cabecera), Swap
-libre ≥768 MiB y soporte real de límites RAM/Swap por Docker/kernel.
+libre ≥768 MiB y soporte real de límites RAM/Swap por Docker/kernel. Además exige
+verificar que toda la Swap activa sea el mapper dm-crypt propio: se confirmó el
+EBS raíz sin cifrar y no se ejecutó el preparador convencional anterior.
 **No es garantía de suficiencia**: el límite de 512 MiB aún puede ejercer presión
 sobre 500 MiB disponibles. Se conserva heap máximo 256 MiB y se limita la Swap
 de app a 256 MiB para amortiguar picos, no para sostener una carga sobredimensionada.
 Los reinicios se acotan con `on-failure:3`; no se reanuda automáticamente tras
 reiniciar el daemon/host. Véanse justificación, monitorización, recuperación y
 continuación segura en [ajuste-memoria-t3micro.md](ajuste-memoria-t3micro.md).
+La implementación vigente y su transferencia incremental están en
+[swap-cifrada.md](swap-cifrada.md). Los secretos ya guardados en EBS no quedan
+cifrados por esta solución.
 
 Rootfs de solo lectura, usuario 10001, capacidades eliminadas y
 `no-new-privileges`; escritura únicamente en tmpfs. Estos controles necesitan

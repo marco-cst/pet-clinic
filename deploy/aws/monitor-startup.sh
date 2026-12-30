@@ -5,7 +5,11 @@ umask 077
 [[ $(id -u) -eq 0 ]] || { echo 'Run with sudo bash monitor-startup.sh.' >&2; exit 1; }
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 cd "$root"
-mapfile -t ids < <(docker compose --env-file .env -f compose.aws.yml ps -aq app)
+helper=/usr/local/libexec/ape10-encrypted-swap
+[[ -f $helper && ! -L $helper && $(stat -c '%u:%g:%a' "$helper") == 0:0:755 ]] || { echo 'Trusted encrypted-swap verifier unavailable.' >&2; exit 1; }
+cmp -s "$root/prepare-swap.sh" "$helper" || { echo 'Encrypted-swap helper version mismatch.' >&2; exit 1; }
+ids_output=$(docker compose --env-file .env -f compose.aws.yml ps -aq app)
+mapfile -t ids <<< "$ids_output"
 [[ ${#ids[@]} -eq 1 && -n ${ids[0]} ]] || { echo 'Expected exactly one app container.' >&2; exit 1; }
 id=${ids[0]}
 docker inspect --format '{"Project":{{json (index .Config.Labels "com.docker.compose.project")}},"Service":{{json (index .Config.Labels "com.docker.compose.service")}},"Image":{{json .Config.Image}}}' "$id" | python3 -c '
@@ -23,6 +27,7 @@ echo 'Monitoring up to 300 seconds; three consecutive healthy samples required.'
 start=$SECONDS
 healthy_samples=0
 while (( SECONDS - start < 300 )); do
+    "$helper" verify
     state=$(docker inspect --format '{"Running":{{json .State.Running}},"ExitCode":{{json .State.ExitCode}},"OOMKilled":{{json .State.OOMKilled}},"Pid":{{json .State.Pid}},"Restarts":{{json .RestartCount}},"Memory":{{json .HostConfig.Memory}},"MemorySwap":{{json .HostConfig.MemorySwap}}}' "$id")
     printf '%s\n' "$state" >> "$out/states.jsonl"
     read -r running exit_code oom pid restarts memory combined <<< "$(python3 -c 'import json,sys;i=json.loads(sys.argv[1]);print(str(i["Running"]).lower(),i["ExitCode"],str(i["OOMKilled"]).lower(),i["Pid"],i["Restarts"],i["Memory"],i["MemorySwap"])' "$state")"

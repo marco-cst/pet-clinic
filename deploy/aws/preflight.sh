@@ -19,14 +19,21 @@ done
 [[ -f certs/rds-truststore.p12 && ! -L certs/rds-truststore.p12 ]] || { echo 'Truststore missing.' >&2; exit 1; }
 [[ $(stat -c '%a' certs/rds-truststore.p12) == 444 ]] || { echo 'Public certificate-only store must be mode 0444.' >&2; exit 1; }
 [[ -f state/init-petclinic.complete ]] || { echo 'One-time initialization has not completed.' >&2; exit 1; }
-[[ -z $(ss -H -ltn '( sport = :80 )') ]] || { echo 'Port 80 is already occupied; do not stop other services automatically.' >&2; exit 1; }
+listeners=$(ss -H -ltn '( sport = :80 )') || { echo 'Cannot inspect port 80; do not assume it is free.' >&2; exit 1; }
+[[ -z $listeners ]] || { echo 'Port 80 is already occupied; do not stop other services automatically.' >&2; exit 1; }
 available=$(awk '/^MemAvailable:/ { print $2 }' /proc/meminfo)
 swap_total=$(awk '/^SwapTotal:/ { print $2 }' /proc/meminfo)
 swap_free=$(awk '/^SwapFree:/ { print $2 }' /proc/meminfo)
 [[ $available -ge 460800 ]] || { echo 'Less than 450 MiB RAM available; stop and inspect host workloads.' >&2; exit 1; }
-# A 1 GiB swap file loses a header page. Allow 1 MiB for metadata, not 1 GiB of usable pages.
-[[ $swap_total -ge 1047552 ]] || { echo 'At least a 1 GiB active swap file (1023 MiB usable minimum) is required.' >&2; exit 1; }
+# A 1 GiB encrypted mapper loses a swap header page. Allow up to 1 MiB for metadata.
+[[ $swap_total -ge 1047552 ]] || { echo 'A 1 GiB encrypted swap mapper (1023 MiB usable minimum) is required.' >&2; exit 1; }
 [[ $swap_free -ge 786432 ]] || { echo 'Less than 768 MiB swap free; inspect pressure before deploying.' >&2; exit 1; }
+helper=/usr/local/libexec/ape10-encrypted-swap
+[[ -f $helper && ! -L $helper && $(stat -c '%u:%g:%a' "$helper") == 0:0:755 ]] || { echo 'Trusted encrypted-swap helper missing/unsafe.' >&2; exit 1; }
+cmp -s "$root/prepare-swap.sh" "$helper" || { echo 'Installed encrypted helper differs from the reviewed artifact.' >&2; exit 1; }
+systemctl is-enabled --quiet ape10-encrypted-swap.service
+systemctl is-active --quiet ape10-encrypted-swap.service
+"$helper" verify
 printf 'Admission: RAM available=%s KiB; swap total=%s KiB, free=%s KiB. This is not a guarantee of sufficient memory.\n' "$available" "$swap_total" "$swap_free"
 disk_available=$(df -Pk /var/lib/docker | awk 'NR==2 { print $4 }')
 [[ $disk_available -ge 1048576 ]] || { echo 'Less than 1 GiB free for Docker. Inspect storage without pruning or resizing automatically.' >&2; exit 1; }
