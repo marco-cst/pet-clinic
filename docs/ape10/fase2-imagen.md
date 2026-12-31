@@ -1,5 +1,10 @@
 # APE 10 — Fases 2A y 2B: imagen existente y publicación
 
+**Informe histórico de publicación de imagen.** El despliegue EC2/RDS se completó
+posteriormente: véase [cierre y resultados reales](cierre-resultados.md).
+Los estados «pendiente» y «no ejecutado» siguientes corresponden a esta fase,
+no al estado final del APE 10. No repetir login, tag, push o pull para cerrar la entrega.
+
 Comprobaciones realizadas el **30-12-2026**, UTC−05. Las secciones 1–7 registran
 la preparación local de la fase 2A. Las secciones 8–11 documentan la publicación
 autorizada en Docker Hub durante la fase 2B, **sin reconstrucción**. No se iniciaron

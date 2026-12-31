@@ -2,19 +2,26 @@
 
 ## Evaluación y alcance
 
-**Implementación preparada localmente; no ejecutada en EC2.** Sustituye al diseño
-de Swap convencional de `7f2a4e1`, que el usuario confirma que nunca fue ejecutado.
+**Cierre:** el usuario confirmó el despliegue AWS satisfactorio y sus resultados
+de salud, persistencia y memoria; véase [cierre-resultados.md](cierre-resultados.md).
+Esta guía describe la implementación y conserva los procedimientos, no pide
+repetirlos. La confirmación no incluyó salidas detalladas del verificador Swap
+ni una prueba tras reboot; no se declaran esas comprobaciones por inferencia.
+
+La implementación sustituye al diseño de Swap convencional de `7f2a4e1`, que el
+usuario confirma que nunca fue ejecutado.
 Se mantienen t3.micro, el EBS de 8 GiB, RDS, imagen por digest y límites de app:
 **512 MiB RAM / 768 MiB RAM+Swap / heap máximo 256 MiB**.
 
-Datos comunicados por el usuario: AL2023 x86_64, kernel
+Diagnóstico inicial comunicado por el usuario, anterior al despliegue: AL2023 x86_64, kernel
 `6.18.65-135.196.amzn2023.x86_64`, cryptsetup 2.6.1, device-mapper 1.02.185,
 `dm_crypt` disponible/firmado, control mapper disponible, raíz XFS sobre EBS no
 cifrado, unos 5.8 GiB libres, 913 MiB de RAM y unos 500 MiB disponibles, sin Swap.
 No se volvieron a consultar remotamente esos datos.
 
 La alternativa es viable con una capa adicional de operación y E/S que **necesita
-prueba real Linux**. Se usa el flujo estándar loop → dm-crypt PLAIN → Swap, no un
+verificación específica en Linux**. La salud de app y sus métricas no sustituyen
+la evidencia de la cadena cifrada o del arranque. Se usa el flujo estándar loop → dm-crypt PLAIN → Swap, no un
 algoritmo propio. No requiere migrar/redimensionar EBS ni instalar otra instancia.
 No se promete suficiencia de memoria, ausencia de latencia o inmunidad a fallos
 de kernel/disco. Si la activación falla, el preflight bloquea app; no se recurre
@@ -124,6 +131,8 @@ la app verificada, **sin retirar Swap**, y conserva diagnóstico adicional del
 cifrado. La política `on-failure:3` y los controles de salud no se relajaron.
 
 ## Transferencia incremental — cinco archivos
+
+**Referencia histórica del despliegue; no retransmitir ni reinstalar durante el cierre.**
 
 No reenviar Compose (no cambió), configuración app, `.env`, secretos, certificados,
 SQL, marcadores, contexto ni evidencias. Desde el clon permanente:

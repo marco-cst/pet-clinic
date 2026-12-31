@@ -1,8 +1,36 @@
-# APE 09 — Spring PetClinic con Docker
+# APE 09 y APE 10 — Spring PetClinic con Docker y AWS
 
-Práctica de contenerización: imagen convencional frente a multi-stage, ejecución
-con MySQL mediante Docker Compose y verificación de conectividad y persistencia.
+APE 09 compara imágenes convencional y multi-stage y ejecuta MySQL con Compose.
+APE 10 reutiliza la imagen publicada y despliega la aplicación en EC2 con RDS privado.
 No se modifica la lógica de negocio de Spring PetClinic.
+
+## APE 10 — despliegue completado
+
+Resultados reales confirmados por el estudiante; no se volvieron a ejecutar
+operaciones AWS durante el cierre y publicación de esta rama:
+
+| Comprobación | Resultado |
+|---|---|
+| Servidor | EC2 **t3.micro**, Amazon Linux 2023 |
+| Base de datos | Amazon RDS **MySQL 8.4.13**, en subred privada |
+| Imagen Docker Hub | [`marcocst/petclinic:ape09-optimized-amd64-v1`](https://hub.docker.com/r/marcocst/petclinic/tags?name=ape09-optimized-amd64-v1) |
+| JDBC | TLS con **`VERIFY_IDENTITY`** |
+| Disponibilidad | **HTTP 200** y Actuator **UP** |
+| Persistencia | Tras recrear el contenedor se conservaron propietario **ID 11** y mascota **ID 14** |
+| Monitorización | **11 muestras**, sin reinicios ni eventos OOM observados |
+| Memoria final del contenedor | **246,4 MiB de 512 MiB**; muestra final, no pico garantizado |
+| Estimación AWS Pricing Calculator | **USD 41,19 mensuales**; estimación, no factura |
+
+El despliegue fija la imagen por digest, separa secretos de Git y conserva los
+límites de 512 MiB RAM, 768 MiB RAM+Swap y heap Java máximo de 256 MiB.
+TLS protege app→RDS; el acceso web del laboratorio sigue siendo HTTP, no HTTPS.
+No es una certificación de seguridad, capacidad sostenida ni alta disponibilidad.
+
+Véanse el [cierre técnico y resultados](docs/ape10/cierre-resultados.md), los
+[artefactos AWS](docs/ape10/fase5-artefactos.md), el
+[ajuste de memoria](docs/ape10/ajuste-memoria-t3micro.md) y la
+[Swap cifrada](docs/ape10/swap-cifrada.md). Los comandos locales de APE 09 que
+siguen **no deben usarse para reinicializar el despliegue AWS ya existente**.
 
 ## Procedencia, autoría y licencia
 
@@ -14,7 +42,7 @@ El laboratorio añade infraestructura y documentación, sin reivindicar la autor
 de PetClinic. La [documentación original](https://github.com/spring-projects/spring-petclinic/blob/3be767b4d6ebde5e331302c546d31a3e6884737c/README.md)
 describe el uso upstream con Maven/Gradle e IDE. Se respeta el DCO (`git commit -s`).
 
-## Tecnologías y requisitos
+## APE 09 — tecnologías y requisitos locales
 
 | Componente | Utilizado |
 |---|---|
@@ -30,7 +58,22 @@ Central y el puerto local **8080 libre**. No hace falta Java/Maven en el host.
 Los comandos son PowerShell; no se certifican otras arquitecturas. En Windows,
 Docker Desktop utiliza una VM/WSL2 para los contenedores Linux.
 
-## Arquitectura
+## Arquitecturas
+
+### APE 10 — AWS
+
+```mermaid
+flowchart LR
+    browserAWS["Navegador autorizado"] -->|"HTTP :80"| ec2["EC2 t3.micro / Amazon Linux 2023"]
+    hub["Docker Hub / imagen por digest"] --> ec2
+    ec2 -->|"App en contenedor / JDBC TLS VERIFY_IDENTITY :3306"| rds[("RDS MySQL 8.4.13 / subred privada")]
+```
+
+RDS conserva los datos independientemente del ciclo de vida del contenedor app.
+No se publica el endpoint RDS, la IP pública de EC2 ni información personal de
+los registros de prueba. El alcance y las limitaciones están en el informe de cierre.
+
+### APE 09 — Docker Compose local
 
 ```mermaid
 flowchart LR
@@ -51,13 +94,15 @@ El healthcheck ejecuta `SELECT 1` autenticado y `depends_on` espera
 Dockerfile.baseline                Una etapa Maven/JDK
 Dockerfile                         Builder + runtime JRE
 docker-compose.yml                 App/MySQL, red y volumen
+deploy/aws/                        Compose de app, TLS, memoria y operación EC2/RDS
 compose.validation.yml             Override opcional para pruebas aisladas
 .env.example                       Ejemplos, no credenciales reales
 .gitignore / .dockerignore         Exclusiones de privacidad y build
 pom.xml / src/                     Aplicación original
 LICENSE.txt                        Apache 2.0
 scripts/                           Captura local de evidencias
-docs/                              Informes técnicos sanitizados
+docs/ape10/                        Imagen publicada, operación AWS y cierre técnico
+docs/                              Informes técnicos sanitizados de APE 09
 ```
 
 **No se publican evidencias crudas.** `docs/evidencias/`, `docs/evidencias-locales/`,
@@ -65,20 +110,20 @@ docs/                              Informes técnicos sanitizados
 Los informes conservan resultados históricos, sin enlaces a esos archivos.
 Ver [preparación de publicación y privacidad](docs/publicacion.md).
 
-## Reproducción desde un clon limpio
+## Reproducción local del APE 09 desde un clon limpio
 
 ### 1. Obtener el repositorio del laboratorio
 
-Después de publicarlo en un repositorio personal, sustituir `TU_USUARIO`:
+Clonar exclusivamente la rama pública del APE 10; también conserva el laboratorio local:
 
 ```powershell
-git clone https://github.com/TU_USUARIO/petclinic-ape09.git
+git clone --single-branch --branch ape10 https://github.com/marco-cst/pet-clinic.git
 if ($LASTEXITCODE -ne 0) { throw 'No se pudo clonar.' }
-Set-Location petclinic-ape09
+Set-Location pet-clinic
 ```
 
-El upstream de Spring no contiene esta adaptación. Mientras no exista publicación,
-puede hacerse una clonación local de la rama `publicacion-ape09`. El clon no
+El upstream de Spring no contiene esta adaptación. La rama `publicacion-ape09`
+conserva la instantánea pública anterior. El clon no
 incluye `.env`, imágenes ni datos de MySQL. No iniciar dos copias en el mismo motor
 con el proyecto fijo `petclinic`, volumen existente y contraseñas diferentes.
 
@@ -259,16 +304,19 @@ Informes sanitizados: [baseline](docs/fase2-baseline.md),
 [multi-stage](docs/fase3-multistage.md), [Compose](docs/fase4-compose.md),
 [persistencia](docs/fase5-persistencia.md), [documentación](docs/fase6-validacion.md),
 [validación aislada](docs/validacion-final.md) y [publicación](docs/publicacion.md).
-Las evidencias crudas y los commits de trabajo se conservan solo en respaldo local;
+Las evidencias crudas y los commits privados de trabajo de APE 09 se conservan
+solo en respaldo local;
 no son enlaces de descarga públicos. Los resultados no se inventaron ni se
 volvieron a ejecutar durante la preparación de privacidad.
 
-APE 10 reutilizará la imagen en EC2 y sustituirá MySQL por RDS privado, tras
-confirmar arquitectura, permisos, red, presupuesto y TLS `VERIFY_IDENTITY`.
-**No se realizaron acciones AWS ni se publicaron imágenes.** El informe PDF con
-capturas reales y su revisión siguen siendo parte de la entrega académica.
+APE 10 **completó el despliegue en EC2 con RDS privado**, reutilizando la imagen
+publicada en Docker Hub y TLS `VERIFY_IDENTITY`. El
+[informe de cierre](docs/ape10/cierre-resultados.md) separa resultados comunicados
+del despliegue, validaciones locales y pruebas no acreditadas. La publicación de
+Git no implica aprobación o entrega del informe académico con capturas privadas.
 
 Se utilizó **OpenCode con GPT-6.1 Sol Fast** para revisión, infraestructura,
-documentación y ejecución local asistida. Las cifras proceden de ejecuciones reales
-anteriores, no de simulaciones. La IA no sustituye la autoría original ni la
+documentación y ejecución local asistida. Las métricas de despliegue fueron
+confirmadas por el estudiante; las pruebas simuladas se identifican como tales.
+La IA no sustituye la autoría original ni la
 comprensión, revisión y responsabilidad académica del estudiante.

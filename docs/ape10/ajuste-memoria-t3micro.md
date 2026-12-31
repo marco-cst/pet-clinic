@@ -1,5 +1,11 @@
 # APE 10 — Consolidación y ajuste de memoria de t3.micro
 
+**Cierre confirmado por el usuario:** aplicación desplegada, HTTP 200 y Actuator
+UP; **11 muestras sin reinicios ni eventos OOM**, memoria final **246,4 MiB de
+512 MiB**. Propietario ID 11 y mascota ID 14 persistieron tras recrear el contenedor.
+Los diagnósticos y comandos siguientes conservan el contexto histórico; no son
+una instrucción para repetir el despliegue. Véase [cierre-resultados.md](cierre-resultados.md).
+
 **Actualización de seguridad:** el EBS raíz se confirmó sin cifrar y el preparador
 convencional de `7f2a4e1` nunca se ejecutó. La preparación vigente exige
 [Swap cifrada](swap-cifrada.md); no activar directamente ningún fichero de respaldo.
@@ -112,7 +118,9 @@ no se adopta ni formatea un dispositivo desconocido. No borrar el respaldo activ
 ## Continuacion manual: captura 39
 
 **El agente no ejecutó esta secuencia.** Usar solo después de revisar los cambios.
-No retransmitir los 13 artefactos iniciales ni ejecutar bootstrap.
+El despliegue ya fue completado por el usuario; se conserva como referencia para
+operaciones futuras expresamente autorizadas. No retransmitir los 13 artefactos
+iniciales ni ejecutar bootstrap.
 
 ### 1. Windows: transferir únicamente cinco archivos
 
@@ -202,9 +210,10 @@ en cgroup v2 o la diferencia memsw−RAM en v1 cuando está disponible. Si no en
 el contador, lo declara, sin inventar una medición. Observar `si/so` de vmstat,
 latencia y capacidad de respuesta SSH: una ráfaga de paginación puede ser transitoria,
 pero intercambio continuo y latencia elevada indican que la configuración no es
-sostenible. Tras el primer arranque, observar al menos 10–15 minutos, probar una
-lectura/escritura ficticia y confirmar que no aumentan OOM/reinicios. Ninguna de
-esas pruebas se da por ejecutada aquí.
+sostenible. Como recomendación operativa, observar al menos 10–15 minutos tras un
+arranque y probar lectura/escritura ficticia. El cierre confirma 11 muestras y
+persistencia, pero no informa su duración: no se deduce que se haya medido ese
+intervalo ni capacidad sostenida bajo carga.
 
 ## Recuperación sin destruir estado
 

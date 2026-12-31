@@ -1,12 +1,18 @@
 # APE 10 — Fase 5: artefactos de inicialización y despliegue
 
-**Estado actualizado:** el usuario completó instalación, truststore e inicialización
-en EC2/RDS (capturas **33–37**). El primer preflight se detuvo por memoria (captura
-**38**); la aplicación todavía no se declara desplegada. Se trabaja en el clon
-permanente, rama `ape10`, basado en `73a5368`, con commits locales de consolidación.
-El agente no ejecutó comandos AWS/SSH/SCP ni SQL remoto; no hubo reconstrucción,
-republicación de imagen o push a GitHub. Los resultados remotos siguientes son
-**comunicados por el usuario**, no verificados mediante una conexión del agente.
+**Estado final:** despliegue EC2/RDS completado satisfactoriamente por el usuario:
+HTTP **200**, Actuator **UP**, JDBC TLS `VERIFY_IDENTITY`, persistencia del
+propietario **ID 11** y mascota **ID 14** tras recrear app, **11 muestras sin
+reinicios ni eventos OOM** y memoria final **246,4 MiB / 512 MiB**.
+La estimación oficial de AWS Pricing Calculator comunicada es **USD 41,19/mes**.
+Véase el [cierre técnico](cierre-resultados.md) para procedencia y límites.
+
+Instalación, truststore e inicialización (capturas **33–37**) y el rechazo inicial
+por memoria (captura **38**) se conservan como antecedentes, no como estado actual.
+Se trabaja en la rama `ape10`, basada en `73a5368`. El agente no ejecutó comandos
+AWS/SSH/SCP ni SQL remoto durante el cierre, ni reconstruyó/republicó la imagen.
+Los resultados remotos son **comunicados por el usuario**, no medidos mediante
+una nueva conexión del agente. La publicación Git se limita a `ape10`.
 
 Spring PetClinic conserva su autoría de Spring Projects y contribuidores,
 [Apache 2.0](../../LICENSE.txt) y el historial original:
@@ -63,8 +69,9 @@ Todos los artefactos están separados del despliegue local del APE 09:
 | [sql/verify.sql](../../deploy/aws/sql/verify.sql) | Lecturas con la cuenta app: TLS, grants y recuentos |
 | `.gitattributes` / `.gitignore` | LF reproducible y exclusión de `.env`, `secrets/`, `certs/`, `state/` y logs |
 
-No se alteraron `src/`, Dockerfiles, Compose, `.env.example` originales, licencia
-ni el informe de fase 2. No se copió el antiguo `user.sql`, que contiene una
+En la preparación inicial no se alteraron `src/`, Dockerfiles, Compose,
+`.env.example` originales, licencia ni el informe de fase 2. El cierre actualiza
+los informes, no los artefactos operativos. No se copió el antiguo `user.sql`, que contiene una
 contraseña de ejemplo y `GRANT ALL PRIVILEGES` inadecuados para este despliegue.
 
 ## 3. Inicialización única y cuenta de aplicación — ya completada
@@ -169,22 +176,27 @@ recurrir a los valores de demostración del perfil MySQL original.
 Connector/J recibe `sslMode=VERIFY_IDENTITY`, URL/tipo/contraseña del truststore
 por propiedades y `fallbackToSystemTrustStore=false`. No se habilita
 `allowPublicKeyRetrieval` ni se desactiva validación. La prueba exitosa del cliente
-MariaDB comunicada por el estudiante no sustituye la prueba JDBC/Java pendiente.
+MariaDB inicial no sustituía la prueba JDBC/Java; el usuario confirmó después la
+conexión real de la aplicación mediante TLS con `VERIFY_IDENTITY`.
 
-## 5. Límites iniciales para t3.micro — pendientes de medir
+## 5. Límites de t3.micro y resultado observado
 
-| Parámetro | Propuesta |
+| Parámetro | Configuración de los artefactos |
 |---|---|
 | Límite duro contenedor | 512 MiB (`536870912` bytes) |
 | Objetivo blando `mem_reservation` | 384 MiB, no reserva garantizada |
 | Memoria+swap máxima | 768 MiB: 512 MiB RAM + hasta 256 MiB Swap de contenedor |
-| Swap del host | Mapper dm-crypt de 1 GiB sobre respaldo propio; preparación manual pendiente |
+| Swap del host | Mapper dm-crypt de 1 GiB sobre respaldo propio; ver alcance de verificación en el cierre |
 | Heap JVM | `-Xms64m -Xmx256m`; salida ante OOM |
 | CPU / procesos | 1 CPU de cuota; 128 PID/hilos |
 | Pool Hikari | Máximo 3, mínimo idle 1; cuenta SQL limitada a 5 |
 | Hilos Tomcat | Máximo 30, mínimo spare 5 |
 | Temporales | tmpfs `/tmp` de hasta 64 MiB, contabilizado en el contenedor |
 | Logs Docker | 2 archivos de hasta 5 MiB |
+
+Resultado final comunicado: **246,4 MiB de 512 MiB**, con **11 muestras sin
+reinicios ni eventos OOM**. Es una lectura final y una ventana observada, no un
+máximo garantizado, una medición de toda la RAM del host o una prueba de carga.
 
 El host reportó **913 MiB totales, 500 MiB disponibles y 0 Swap**: el umbral original
 de 768 MiB no era viable. El heap no es toda la memoria: faltan metaspace, código,
@@ -204,8 +216,9 @@ La implementación vigente y su transferencia incremental están en
 cifrados por esta solución.
 
 Rootfs de solo lectura, usuario 10001, capacidades eliminadas y
-`no-new-privileges`; escritura únicamente en tmpfs. Estos controles necesitan
-prueba real con la imagen. Se comprobó offline que existe `wget` para el
+`no-new-privileges`; escritura únicamente en tmpfs según los artefactos revisados.
+El despliegue comunicado funciona con esa configuración, sin afirmar una auditoría
+independiente de cada control en ejecución. Se comprobó offline que existe `wget` para el
 healthcheck. El único Actuator habilitado/expuesto es `health`, sin detalles ni
 componentes; JMX excluido. Puerto IPv4 `0.0.0.0:80` → `8080`.
 
@@ -213,12 +226,14 @@ No se añadió autenticación a PetClinic ni HTTPS web: es una entrega de labora
 con datos ficticios. Limitar 80 en el grupo de seguridad a los orígenes de prueba
 autorizados; SSH 22 restringido. TLS JDBC protege app→RDS, no navegador→EC2.
 
-## 6. Secuencia original — referencia histórica, no repetir A–E
+## 6. Secuencia original — referencia histórica, no repetir el despliegue
 
 **Los pasos A–E ya fueron realizados por el usuario (capturas 33–37). No repetir
 la transferencia completa, instalación, generación de secretos/truststore o SQL.**
-Para continuar usar únicamente la secuencia de captura 39 del
-[ajuste de memoria](ajuste-memoria-t3micro.md#continuacion-manual-captura-39).
+El arranque y la persistencia también fueron confirmados posteriormente; no
+repetirlos para cerrar la entrega. Los procedimientos del
+[ajuste de memoria](ajuste-memoria-t3micro.md#continuacion-manual-captura-39)
+quedan como referencia para futuras operaciones autorizadas.
 **Si falla cualquier paso, detenerse.** No ejecutar la inicialización sobre un
 esquema poblado, no borrar volúmenes/tablas ni modificar `ape08_db` para resolver
 errores. Las operaciones de instalación, bootstrap y arranque siguientes solo
@@ -316,10 +331,10 @@ coincidencia del endpoint inicializado y descriptor/plataforma de la imagen.
 No abre conexiones SQL, no hace pull ni crea contenedores. Un fallo no se debe
 resolver suprimiendo verificaciones o mostrando contraseñas.
 
-### G. Solo tras autorización posterior: descarga y arranque reales
+### G. Descarga y arranque — referencia del procedimiento completado
 
-**No ejecutado ni autorizado automáticamente por esta preparación.** Esta secuencia
-simple queda sustituida por el arranque monitorizado y con recuperación del
+**El usuario confirmó el despliegue; no repetirlo automáticamente.** Esta secuencia
+simple fue sustituida por el arranque monitorizado y con recuperación del
 [ajuste de memoria](ajuste-memoria-t3micro.md#continuacion-manual-captura-39).
 
 ```bash
@@ -342,9 +357,9 @@ posterior de lectura/escritura y persistencia sobre RDS.
 
 | Comprobación | Resultado |
 |---|---|
-| Git | `ape10` descendiente de `73a5368`; aplicación/APE 09 sin cambios; informe fase 2 intacto |
+| Git | `ape10` descendiente de `73a5368`; aplicación, licencia y artefactos intactos durante el cierre; informes actualizados |
 | SQL | Dos copias idénticas salvo LF; hashes correctos; 7 tablas y 47 semillas originales |
-| Bash | Sintaxis válida de 7 scripts; 25 escenarios aislados de Swap/preflight/monitorización/recuperación aprobados |
+| Bash | Sintaxis válida de 7 scripts; 45 escenarios simulados de Swap cifrada/preflight/monitorización/recuperación aprobados; los 25 anteriores corresponden al diseño histórico |
 | Compose | `config --quiet` y JSON válidos usando hostname de prueba `.invalid`; solo app, sin build/MySQL |
 | Secretos | No presentes en entorno; mounts/targets y exclusiones comprobados; ningún secreto real creado localmente |
 | Imagen remota | Descriptor OCI y manifiesto `linux/amd64` comprobados en Docker Hub, sin pull |
@@ -364,7 +379,7 @@ No se publican rutas personales, `.env` reales, logs crudos o material secreto.
 
 ## 8. Capturas para el informe
 
-**Ahora, preparación local:**
+**Referencia de comprobaciones locales, no nuevas pruebas remotas:**
 
 ```powershell
 git status --short --branch
@@ -377,9 +392,10 @@ $r | Select-Object BashScriptsSyntaxValidated, SimulationCasesPassed, Compose512
 ```
 
 **Ya documentado por el usuario:** capturas 33–37 (herramientas, truststore, SQL y
-TLS), captura 38 (memoria insuficiente). No repetirlas. **Pendiente para captura
-39:** Swap/preflight y, al ejecutar el arranque autorizado, salud, OOM, memoria,
-Swap y una prueba posterior de lectura/escritura.
+TLS), captura 38 (memoria insuficiente), y resultados finales de salud, persistencia
+y monitorización resumidos en el [cierre](cierre-resultados.md). No se asignan
+números de captura a resultados cuya numeración final no fue comunicada ni se
+repiten operaciones para fabricar evidencia.
 Describir qué se comprobó y cuándo, separando resultados comunicados, validación
 local y pruebas futuras. No mostrar archivos de secretos, SQL temporal, hashes
 de autenticación, configuración Docker completa o credenciales. Revisar cualquier
